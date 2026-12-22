@@ -5,6 +5,8 @@
 ![Data Pipeline](https://img.shields.io/badge/Data%20refresh-daily%20at%2006%3A00%20UTC-brightgreen)
 ![Mode](https://img.shields.io/badge/DATA_MODE-mock%20%7C%20real-blue)
 
+> **Not investment advice.** Stock Scout is a demonstration project built for educational purposes. Scores and portfolios are simulated, data may be delayed, incomplete or wrong, and nothing here is a recommendation to buy or sell any security.
+
 Stock Scout is a production-oriented stock scouting app that ranks a curated U.S. equity universe using a deterministic **Value Score v2** and serves results from a server-side cache designed for fast, stable UI rendering.
 
 This repo now reflects the complete M5 + M6 architecture:
@@ -304,4 +306,4 @@ Portfolio simulation data is stored locally in `data/portfolio.json` (gitignored
 
 ## Disclaimer
 
-For educational and exploratory use only. This project is **not** investment advice.
+This product is for demonstration and educational purposes only. It is **not** investment advice, and no real trades are placed.
