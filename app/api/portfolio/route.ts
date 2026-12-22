@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { readPortfolio, writePortfolio } from '@/lib/portfolio';
+import { getPortfolioOwner } from '@/server/owner';
+import { getStore } from '@/server/store';
 import { getCacheSnapshot } from '@/lib/dataCache';
 import { EnrichedPortfolioHolding } from '@/types';
+
+export const dynamic = 'force-dynamic';
 
 const MAX_TICKER_LEN = 10;
 const MAX_NAME_LEN = 200;
@@ -10,8 +13,10 @@ const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export async function GET() {
   try {
-    const portfolio = await readPortfolio();
-    const cache = getCacheSnapshot();
+    const [holdings, cache] = await Promise.all([
+      getStore().listHoldings(getPortfolioOwner()),
+      getCacheSnapshot()
+    ]);
 
     // Build a ticker -> latestPrice lookup from cache
     const priceMap = new Map<string, number>();
@@ -21,7 +26,7 @@ export async function GET() {
       }
     }
 
-    const enriched: EnrichedPortfolioHolding[] = portfolio.holdings.map((h) => {
+    const enriched: EnrichedPortfolioHolding[] = holdings.map((h) => {
       const currentPrice = priceMap.get(h.ticker) ?? null;
       const costBasis = h.shares * h.purchasePrice;
       const currentValue = currentPrice !== null ? h.shares * currentPrice : null;
@@ -40,7 +45,8 @@ export async function GET() {
     });
 
     return NextResponse.json({ holdings: enriched });
-  } catch {
+  } catch (error) {
+    console.error('Could not read portfolio:', error);
     return NextResponse.json({ error: 'Could not read portfolio.' }, { status: 500 });
   }
 }
@@ -91,9 +97,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'purchasePrice must be a positive number.' }, { status: 400 });
     }
 
-    const portfolio = await readPortfolio();
-
-    portfolio.holdings.push({
+    await getStore().addHolding(getPortfolioOwner(), {
       ticker,
       companyName: companyName || ticker,
       shares,
@@ -102,10 +106,9 @@ export async function POST(request: NextRequest) {
       ...(notes ? { notes } : {}),
     });
 
-    await writePortfolio(portfolio);
-
     return NextResponse.json({ ok: true });
-  } catch {
+  } catch (error) {
+    console.error('Could not save holding:', error);
     return NextResponse.json({ error: 'Could not save holding.' }, { status: 500 });
   }
 }

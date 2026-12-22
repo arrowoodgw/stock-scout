@@ -16,9 +16,9 @@ export async function GET(request: NextRequest) {
   try {
     const [fundamentalsRaw, universeQuotes] = await Promise.all([
       fundamentalsProvider.getFundamentals(ticker, { forceRefresh }),
-      // Universe quotes are cached in memory / on disk — usually no extra Polygon call needed.
+      // Already loaded for the rankings, so no extra Polygon call is needed.
       // This is the primary price source to avoid burning a rate-limited request per ticker.
-      getUniverseQuotes({ forceRefresh: false }).catch(() => null)
+      getUniverseQuotes().catch(() => null)
     ]);
 
     // Shallow copy so we never mutate the cached provider object

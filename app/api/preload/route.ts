@@ -1,53 +1,40 @@
 /**
- * app/api/preload/route.ts
- *
- * POST  /api/preload           — trigger a full cache refresh (used by startup & Refresh button)
- * GET   /api/preload           — return current cache status without triggering a reload
- *
- * The Rankings page and Ticker Detail page should never call this directly for data;
- * they call /api/rankings which reads from the already-populated cache.
+ * GET  /api/preload            current data, same as /api/rankings
+ * POST /api/preload?refresh=1  rebuild the data (the "Refresh" button)
  */
 
-import { timingSafeEqual } from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
-import { getCacheSnapshot, triggerPreload, triggerRefresh } from '@/lib/dataCache';
+import { getCacheHealth, getCacheSnapshot, triggerRefresh } from '@/lib/dataCache';
+import { hasCronSecret } from '@/server/adminAuth';
 
-function isAuthorizedAdmin(request: NextRequest): boolean {
-  const secret = process.env.CRON_SECRET?.trim();
-  if (!secret) return false;
+export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 
-  const authHeader = request.headers.get('authorization') ?? '';
-  const expected = `Bearer ${secret}`;
-
-  try {
-    const a = Buffer.from(authHeader);
-    const b = Buffer.from(expected);
-    if (a.length !== b.length) return false;
-    return timingSafeEqual(a, b);
-  } catch {
-    return false;
-  }
-}
+/** Prices only change once a day, so visitors gain nothing from refreshing more often. */
+const COOLDOWN_MS = 15 * 60 * 1000;
 
 export async function GET() {
   return NextResponse.json(await getCacheSnapshot());
 }
 
 export async function POST(request: NextRequest) {
-  const requireAdmin = (process.env.PRELOAD_REQUIRE_ADMIN ?? '').trim() === '1';
-  if (requireAdmin && !isAuthorizedAdmin(request)) {
+  const isAdmin = hasCronSecret(request);
+  if (process.env.PRELOAD_REQUIRE_ADMIN?.trim() === '1' && !isAdmin) {
     return NextResponse.json({ error: 'Forbidden.' }, { status: 403 });
   }
 
-  const forceRefresh = request.nextUrl.searchParams.get('refresh') === '1';
-
-  // Fire-and-forget: don't block the response waiting for all 50 SEC calls.
-  // The client can poll GET /api/preload for status, or GET /api/rankings.
-  if (forceRefresh) {
-    void triggerRefresh();
-  } else {
-    void triggerPreload(false);
+  const before = await getCacheSnapshot();
+  const isForced = request.nextUrl.searchParams.get('refresh') === '1';
+  const age = before.lastUpdated ? Date.now() - Date.parse(before.lastUpdated) : Infinity;
+  if (before.lastUpdated && (!isForced || (!isAdmin && age < COOLDOWN_MS))) {
+    return NextResponse.json({ refreshed: false, lastUpdated: before.lastUpdated });
   }
 
-  return NextResponse.json({ started: true, forceRefresh });
+  // Wait for it: serverless hosts stop background work once the response is sent.
+  await triggerRefresh();
+  const { cacheState, lastUpdated } = await getCacheHealth();
+  if (cacheState.error) {
+    return NextResponse.json({ error: `Refresh failed: ${cacheState.error}`, lastUpdated }, { status: 502 });
+  }
+  return NextResponse.json({ refreshed: true, lastUpdated });
 }

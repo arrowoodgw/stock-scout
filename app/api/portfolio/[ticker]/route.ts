@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { readPortfolio, writePortfolio } from '@/lib/portfolio';
+import { getPortfolioOwner } from '@/server/owner';
+import { getStore } from '@/server/store';
 
 type RouteContext = {
   params: Promise<{ ticker: string }>;
@@ -14,19 +15,14 @@ export async function DELETE(_request: NextRequest, context: RouteContext) {
       return NextResponse.json({ error: 'Missing ticker.' }, { status: 400 });
     }
 
-    const portfolio = await readPortfolio();
-    const before = portfolio.holdings.length;
-
-    portfolio.holdings = portfolio.holdings.filter((h) => h.ticker !== normalizedTicker);
-
-    if (portfolio.holdings.length === before) {
+    const removed = await getStore().removeHoldings(getPortfolioOwner(), normalizedTicker);
+    if (removed === 0) {
       return NextResponse.json({ error: `No holding found for ${normalizedTicker}.` }, { status: 404 });
     }
 
-    await writePortfolio(portfolio);
-
     return NextResponse.json({ ok: true, removed: normalizedTicker });
-  } catch {
+  } catch (error) {
+    console.error('Could not remove holding:', error);
     return NextResponse.json({ error: 'Could not remove holding.' }, { status: 500 });
   }
 }

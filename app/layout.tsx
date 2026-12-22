@@ -8,6 +8,8 @@ export const metadata: Metadata = {
   description: 'Stock analysis app with Top 50 market-cap universe, on-demand history, SEC fundamentals, and portfolio tracking'
 };
 
+const isSampleData = process.env.NEXT_PUBLIC_DATA_MODE !== 'real';
+
 type RootLayoutProps = {
   children: ReactNode;
 };
@@ -18,6 +20,10 @@ export default function RootLayout({ children }: RootLayoutProps) {
       <body>
         <AppNav />
         {children}
+        <footer className="siteFooter">
+          {isSampleData ? <p><strong>Sample data:</strong> prices and financials here are made up.</p> : null}
+          <p>For demonstration and education only. Not investment advice. No real trades are placed.</p>
+        </footer>
       </body>
     </html>
   );

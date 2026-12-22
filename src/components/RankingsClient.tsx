@@ -22,6 +22,7 @@ type SortField = 'valueScore' | 'marketCap';
 
 type BuyModalState = {
   ticker: string;
+  companyName: string | null;
   price: number;
 } | null;
 
@@ -48,19 +49,21 @@ async function fetchRankings(): Promise<{ tickers: EnrichedTicker[]; lastUpdated
   return payload;
 }
 
-async function triggerRefresh(): Promise<void> {
+/** Resolves once the refresh has finished. False means the data was already fresh. */
+async function triggerRefresh(): Promise<boolean> {
   const response = await fetch('/api/preload?refresh=1', { method: 'POST', cache: 'no-store' });
+  const payload = (await response.json().catch(() => ({}))) as { error?: string; refreshed?: boolean };
   if (!response.ok) {
-    const payload = (await response.json().catch(() => ({}))) as { error?: string };
     throw new Error(payload.error ?? 'Could not trigger refresh.');
   }
+  return payload.refreshed ?? false;
 }
 
-async function postBuy(ticker: string, shares: number, purchasePrice: number): Promise<void> {
+async function postBuy(ticker: string, companyName: string | null, shares: number, purchasePrice: number): Promise<void> {
   const response = await fetch('/api/portfolio/buy', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ticker, shares, purchasePrice })
+    body: JSON.stringify({ ticker, companyName, shares, purchasePrice })
   });
   if (!response.ok) {
     const p = (await response.json()) as { error?: string };
@@ -115,7 +118,7 @@ export default function RankingsClient({ initialData, lastUpdated, initialStatus
   }, [refreshToast]);
 
   // Polls /api/rankings until the cache is ready after a user-triggered refresh.
-  const pollUntilReady = useCallback(async () => {
+  const pollUntilReady = useCallback(async (refreshed: boolean) => {
     try {
       const data = await fetchRankings();
       setTickers(data.tickers);
@@ -124,11 +127,11 @@ export default function RankingsClient({ initialData, lastUpdated, initialStatus
       setCacheError(data.error);
       setFetchError(null);
       if (data.status === 'loading' || data.status === 'cold') {
-        setTimeout(() => void pollUntilReady(), POLL_INTERVAL_MS);
+        setTimeout(() => void pollUntilReady(refreshed), POLL_INTERVAL_MS);
       } else {
         setIsRefreshing(false);
         setNowMs(Date.now());
-        setRefreshToast('✅ Data refresh completed.');
+        setRefreshToast(refreshed ? '✅ Data refresh completed.' : 'Data is already up to date.');
       }
     } catch (err) {
       setFetchError(err instanceof Error ? err.message : 'Could not load rankings.');
@@ -141,16 +144,15 @@ export default function RankingsClient({ initialData, lastUpdated, initialStatus
     setFetchError(null);
     setRefreshToast(null);
     try {
-      await triggerRefresh();
-      await pollUntilReady();
+      await pollUntilReady(await triggerRefresh());
     } catch (err) {
       setFetchError(err instanceof Error ? err.message : 'Could not trigger refresh.');
       setIsRefreshing(false);
     }
   };
 
-  const handleOpenBuy = (ticker: string, price: number) => {
-    setBuyModal({ ticker, price });
+  const handleOpenBuy = ({ ticker, companyName }: EnrichedTicker, price: number) => {
+    setBuyModal({ ticker, companyName, price });
     setBuyShares(1);
     setBuySuccess(null);
   };
@@ -164,7 +166,7 @@ export default function RankingsClient({ initialData, lastUpdated, initialStatus
     if (!buyModal) return;
     setIsBuying(true);
     try {
-      await postBuy(buyModal.ticker, buyShares, buyModal.price);
+      await postBuy(buyModal.ticker, buyModal.companyName, buyShares, buyModal.price);
       setBuySuccess(
         `Purchased ${buyShares} share${buyShares !== 1 ? 's' : ''} of ${buyModal.ticker} at ${currencyFormatter.format(buyModal.price)}.`
       );
@@ -182,7 +184,7 @@ export default function RankingsClient({ initialData, lastUpdated, initialStatus
       : tickers;
     return [...base].sort((a, b) => {
       if (sortBy === 'marketCap') return (b.marketCap ?? 0) - (a.marketCap ?? 0);
-      return b.valueScore - a.valueScore;
+      return (b.valueScore ?? -1) - (a.valueScore ?? -1);
     });
   }, [query, tickers, sortBy]);
 
@@ -264,7 +266,7 @@ export default function RankingsClient({ initialData, lastUpdated, initialStatus
                   <tr key={row.ticker}>
                     <td><strong>{row.ticker}</strong></td>
                     <td>{row.companyName ?? '—'}</td>
-                    <td>{row.valueScore}/100</td>
+                    <td>{row.valueScore === null ? 'Not enough data' : `${row.valueScore}/100`}</td>
                     <td>{row.marketCap === null ? '—' : formatLargeCurrency(row.marketCap)}</td>
                     <td>{row.peTtm === null ? '—' : numberFormatter.format(row.peTtm)}</td>
                     <td>{row.ps === null ? '—' : numberFormatter.format(row.ps)}</td>
@@ -276,7 +278,7 @@ export default function RankingsClient({ initialData, lastUpdated, initialStatus
                         <button
                           type="button"
                           className="buyBtn"
-                          onClick={() => handleOpenBuy(row.ticker, row.latestPrice as number)}
+                          onClick={() => handleOpenBuy(row, row.latestPrice as number)}
                         >
                           Buy
                         </button>

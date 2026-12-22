@@ -21,6 +21,10 @@ function renderLargeCurrency(value: number | null) {
   return value === null ? '—' : formatLargeCurrency(value);
 }
 
+function renderPoints(score: number | null, weight: number) {
+  return score === null ? 'Unknown' : `${score}/${weight}`;
+}
+
 export function FundamentalsPanel({ enriched }: FundamentalsPanelProps) {
   const { scoreBreakdown: breakdown, scoreWeights: weights, scoreVersion } = enriched;
   const isV2 = scoreVersion === 'v2';
@@ -75,7 +79,7 @@ export function FundamentalsPanel({ enriched }: FundamentalsPanelProps) {
             </span>
           )}
         </p>
-        <p className="valueScore">{enriched.valueScore}/100</p>
+        <p className="valueScore">{enriched.valueScore === null ? 'Not enough data' : `${enriched.valueScore}/100`}</p>
 
         {/*
           M5.4 – Breakdown denominators are dynamic:
@@ -87,21 +91,29 @@ export function FundamentalsPanel({ enriched }: FundamentalsPanelProps) {
         <dl className="scoreBreakdown">
           <div className="scoreBreakdownRow">
             <dt>P/E{isV2 && enriched.sector ? ' (sector-adj.)' : ''}</dt>
-            <dd>{breakdown.peScore}/{weights.pe}</dd>
+            <dd>{renderPoints(breakdown.peScore, weights.pe)}</dd>
           </div>
           <div className="scoreBreakdownRow">
             <dt>P/S</dt>
-            <dd>{breakdown.psScore}/{weights.ps}</dd>
+            <dd>{renderPoints(breakdown.psScore, weights.ps)}</dd>
           </div>
           <div className="scoreBreakdownRow">
             <dt>Revenue Growth</dt>
-            <dd>{breakdown.revenueGrowthScore}/{weights.growth}</dd>
+            <dd>{renderPoints(breakdown.revenueGrowthScore, weights.growth)}</dd>
           </div>
           <div className="scoreBreakdownRow">
             <dt>Operating Margin{isV2 && enriched.sector ? ' (sector-adj.)' : ''}</dt>
-            <dd>{breakdown.operatingMarginScore}/{weights.margin}</dd>
+            <dd>{renderPoints(breakdown.operatingMarginScore, weights.margin)}</dd>
           </div>
         </dl>
+
+        {Object.values(breakdown).includes(null) ? (
+          <p className="scoreExplanation">
+            {enriched.valueScore === null
+              ? 'Too many figures are missing to score this company fairly.'
+              : 'Unknown factors are left out, and the score is scaled from the rest.'}
+          </p>
+        ) : null}
 
         <p className="scoreExplanation">
           {isV2 ? (

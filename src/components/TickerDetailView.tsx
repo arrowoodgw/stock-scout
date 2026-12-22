@@ -29,11 +29,11 @@ async function fetchTickerData(ticker: string, forceRefresh = false): Promise<Ti
   return (await response.json()) as TickerApiResponse;
 }
 
-async function postBuy(ticker: string, shares: number, purchasePrice: number): Promise<void> {
+async function postBuy(ticker: string, companyName: string | null, shares: number, purchasePrice: number): Promise<void> {
   const response = await fetch('/api/portfolio/buy', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ticker, shares, purchasePrice })
+    body: JSON.stringify({ ticker, companyName, shares, purchasePrice })
   });
   if (!response.ok) {
     const payload = (await response.json()) as { error?: string };
@@ -174,7 +174,7 @@ export function TickerDetailView({ initialTicker = 'AAPL' }: TickerDetailViewPro
     if (!quote) return;
     setIsBuying(true);
     try {
-      await postBuy(quote.ticker, buyShares, quote.price);
+      await postBuy(quote.ticker, enriched?.ticker === quote.ticker ? enriched.companyName : null, buyShares, quote.price);
       setBuySuccess(
         `Purchased ${buyShares} share${buyShares !== 1 ? 's' : ''} of ${quote.ticker} at $${quote.price.toFixed(2)}.`
       );

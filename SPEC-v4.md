@@ -1,5 +1,7 @@
 # Stock Scout SPEC v4.0 (March 2026)
 
+> **Superseded by [SPEC-v5.md](SPEC-v5.md).** The move away from SEC data was dropped. Kept for history.
+
 ## Goal
 Modernize the data layer: replace slow sequential SEC EDGAR fundamentals with Polygon.io bulk Fundamentals API.  
 Keep the beautiful provider abstraction, make the switch seamless, and remove all SEC dependencies.

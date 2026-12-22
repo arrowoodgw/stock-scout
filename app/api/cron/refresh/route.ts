@@ -1,37 +1,24 @@
-import { timingSafeEqual } from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
-import { getCacheSnapshot, triggerRefresh } from '@/lib/dataCache';
+import { getCacheHealth, triggerRefresh } from '@/lib/dataCache';
+import { hasCronSecret } from '@/server/adminAuth';
 
-function isAuthorizedCron(request: NextRequest): boolean {
-  const secret = process.env.CRON_SECRET?.trim();
-  if (!secret) return false;
+export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 
-  const authHeader = request.headers.get('authorization') ?? '';
-  const expected = `Bearer ${secret}`;
-
-  try {
-    const a = Buffer.from(authHeader);
-    const b = Buffer.from(expected);
-    if (a.length !== b.length) return false;
-    return timingSafeEqual(a, b);
-  } catch {
-    return false;
-  }
-}
-
-export async function POST(request: NextRequest) {
-  if (!isAuthorizedCron(request)) {
+/** Vercel Cron sends GET. POST is kept for manual calls. */
+export async function GET(request: NextRequest) {
+  if (!hasCronSecret(request)) {
     return NextResponse.json({ ok: false, error: 'Unauthorized' }, { status: 401 });
   }
 
   await triggerRefresh();
-  const snapshot = await getCacheSnapshot();
+  const health = await getCacheHealth();
+  const ok = health.cacheState.error === null;
 
-  return NextResponse.json({
-    ok: true,
-    refreshed: true,
-    status: snapshot.status,
-    lastUpdated: snapshot.lastUpdated,
-    tickerCount: snapshot.tickers.length
-  });
+  return NextResponse.json(
+    { ok, error: health.cacheState.error, lastUpdated: health.lastUpdated, tickerCount: health.universeSize },
+    { status: ok ? 200 : 502 }
+  );
 }
+
+export const POST = GET;

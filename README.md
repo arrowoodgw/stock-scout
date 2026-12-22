@@ -7,19 +7,16 @@
 
 > **Not investment advice.** Stock Scout is a demonstration project built for educational purposes. Scores and portfolios are simulated, data may be delayed, incomplete or wrong, and nothing here is a recommendation to buy or sell any security.
 
-Stock Scout is a production-oriented stock scouting app that ranks a curated U.S. equity universe using a deterministic **Value Score v2** and serves results from a server-side cache designed for fast, stable UI rendering.
+Stock Scout scores large U.S. companies for value using public information, then lets you paper-trade on the scores. It is built for people who want to learn how investing works before they have the money, or are old enough, to do it for real.
 
-This repo now reflects the complete M5 + M6 architecture:
-- **M5**: zero-client-fetch initial rankings load, persistent snapshotting, dynamic universe sizing, Value Score v2.
-- **M6**: scheduled daily refresh via Vercel Cron, manual/admin refresh controls, freshness indicators, health monitoring, and structured preload logging.
+The question it is working toward: **if you had followed the score, how would you have done?** See [SPEC-v5.md](SPEC-v5.md) for the plan and the reasoning behind it.
 
 ---
 
 ## Table of Contents
 
 - [What You Get](#what-you-get)
-- [Architecture (M5 + M6)](#architecture-m5--m6)
-- [Data Freshness Pipeline](#data-freshness-pipeline)
+- [Architecture](#architecture)
 - [Value Score v2](#value-score-v2)
 - [API Surface](#api-surface)
 - [Vercel Deployment](#vercel-deployment)
@@ -49,69 +46,21 @@ This repo now reflects the complete M5 + M6 architecture:
 - Cache-backed data for in-universe tickers; provider fallback for out-of-universe lookups.
 
 ### Portfolio (`/portfolio`)
-- Local simulated holdings with P/L calculations.
+- Simulated holdings with P/L calculations, private to each browser. No sign-up.
 - Current pricing enriched from cache (with fallback fetch when needed).
 - Add/remove holdings and quick-buy integration.
 
 ---
 
-## Architecture (M5 + M6)
+## Architecture
 
-### 1) Zero-client-fetch first paint (M5.1)
-- `app/page.tsx` is an async server component that calls `getCacheSnapshot()`.
-- If preload is in-flight, requests join the same promise rather than duplicating work.
-- Initial rankings payload is serialized into HTML and hydrated into `RankingsClient` state.
+1. **Refresh**: one Polygon request gets every closing price, then one SEC request per company gets its filings (`src/server/polygonQuotes.ts`, `src/server/secClient.ts`).
+2. **Interpret**: `src/lib/secFacts.ts` turns raw filings into trailing-twelve-month figures.
+3. **Score**: `src/lib/enrichTicker.ts` combines price and fundamentals, and `src/lib/valueScore.ts` scores them.
+4. **Store**: the result is kept in memory and saved to Postgres or a local file (`src/server/store.ts`).
+5. **Serve**: pages and routes read the stored result (`src/lib/dataCache.ts`). They never calculate.
 
-### 2) Shared server cache + snapshot persistence (M5.2)
-- `src/lib/dataCache.ts` owns singleton cache state (`cold | loading | ready | error`).
-- Cache writes are atomic and persisted to `data/cache/rankings-snapshot.json`.
-- All rankings/ticker endpoints read cache state rather than recomputing at render time.
-
-### 3) Dynamic universe sizing (M5.3)
-- Universe list is currently the curated Top-50 set from `src/universe/top50MarketCap.ts`.
-- Base universe list is maintained in `src/universe/top50MarketCap.ts`.
-
-### 4) Value Score v2 (M5.4)
-- Sector-aware relative scoring and configurable weights.
-- Composite score remains deterministic and server-side.
-
-### 5) Automated refresh pipeline (M6)
-- Scheduled refresh via Vercel Cron at **06:00 UTC daily**.
-- Dedicated cron endpoint with Bearer token auth via `CRON_SECRET`.
-- Manual/admin refresh path retained (`/api/preload`) with optional hardening.
-- Health endpoint with cache-state visibility.
-- Structured JSON logs for preload lifecycle events.
-
----
-
-## Data Freshness Pipeline
-
-Stock Scout keeps UI fast and stable by moving expensive work into a centralized refresh pipeline.
-
-### Startup preload
-1. `instrumentation.ts` triggers preload at app boot.
-2. Cache transitions to `loading`.
-3. Universe quotes + fundamentals are fetched and enriched.
-4. Value scores are computed.
-5. Atomic snapshot write completes.
-6. Cache transitions to `ready` and `lastUpdated` is set.
-
-### Scheduled refresh (production)
-- Vercel Cron invokes `POST /api/cron/refresh` daily (`0 6 * * *`).
-- Request must include `Authorization: Bearer <CRON_SECRET>`.
-- Endpoint calls `triggerRefresh()` (force refresh path).
-- On success, response includes current status, lastUpdated, tickerCount.
-
-### Manual refresh (dev/admin)
-- `POST /api/preload?refresh=1` triggers force refresh.
-- Optional protection: set `PRELOAD_REQUIRE_ADMIN=1` and send cron-style bearer auth.
-- Client can poll `/api/rankings` or `/api/preload` for readiness.
-
-### Cache health states
-- `cold`: startup, preload not yet initiated.
-- `loading`: refresh in progress.
-- `ready`: cache populated, serving stable data.
-- `error`: refresh failed; details available in health payload/logs.
+A refresh happens daily through Vercel Cron, from the "Refresh" button (at most every 15 minutes), or when the data is over 25 hours old. If a refresh fails, the last good data stays up and the reason is reported.
 
 ---
 
@@ -119,14 +68,14 @@ Stock Scout keeps UI fast and stable by moving expensive work into a centralized
 
 Value Score v2 is computed server-side from enriched fundamentals and valuation metrics.
 
+- A factor with no data is left out and the score is scaled from the rest. With fewer than three of the four, the company is not scored.
 - Components include valuation, growth, and quality factors.
 - Sector-relative normalization is applied where configured.
 - Weights are configurable through environment variables.
 - UI renders precomputed scores; browser does not perform scoring math.
 
-Reference implementations:
+Reference implementation:
 - `src/lib/valueScore.ts`
-- `src/scoring/calculateValueScore.ts`
 
 ---
 
@@ -142,8 +91,8 @@ Reference implementations:
 
 ### Refresh & health
 - `GET /api/preload` → current preload/cache status.
-- `POST /api/preload` → starts preload; add `?refresh=1` for force refresh.
-- `POST /api/cron/refresh` → authenticated cron refresh endpoint.
+- `POST /api/preload?refresh=1` → refreshes the data and responds when finished.
+- `GET /api/cron/refresh` → authenticated cron refresh endpoint (`POST` also works).
 - `GET /api/health` → status, lastUpdated, universeSize, scoreVersion, dataMode, cacheState.
 
 ### Portfolio
@@ -151,7 +100,6 @@ Reference implementations:
 - `POST /api/portfolio` → add holding.
 - `DELETE /api/portfolio/[ticker]` → remove holdings by ticker.
 - `POST /api/portfolio/buy` → quick-buy helper endpoint.
-- `GET /api/portfolio/trades` → raw trade history view.
 
 ---
 
@@ -160,7 +108,7 @@ Reference implementations:
 ### 1) Create project + set environment variables
 Configure production env vars in Vercel (see full table below), including:
 - `DATA_MODE`
-- `NEXT_PUBLIC_DATA_MODE`
+- `DATABASE_URL` (Postgres, required on Vercel because its disk is read-only)
 - `POLYGON_API_KEY` (real mode)
 - `SEC_USER_AGENT` (real mode)
 - `CRON_SECRET` (required for cron auth)
@@ -180,7 +128,8 @@ Configure production env vars in Vercel (see full table below), including:
 ```
 
 ### 3) Recommended production settings
-- Keep `PRELOAD_REQUIRE_ADMIN=1` to harden manual refresh endpoint.
+- Set `PRELOAD_REQUIRE_ADMIN=1` to turn off the public Refresh button's endpoint.
+- For a public demo use `DATA_MODE=mock`. Polygon's individual plans do not allow showing their data to other people.
 - Use a strong random `CRON_SECRET`.
 - Run real mode only when Polygon/SEC credentials are configured.
 - Monitor `/api/health` and preload logs after each deploy.
@@ -197,13 +146,13 @@ cp .env.local.example .env.local
 
 | Variable | Required | Example | Purpose |
 |---|---|---|---|
-| `DATA_MODE` | No (defaults to mock) | `mock` / `real` | Server data source mode for preload and API routes. |
-| `NEXT_PUBLIC_DATA_MODE` | Yes (should match `DATA_MODE`) | `mock` / `real` | Client-visible mode flag used by providers. |
+| `DATA_MODE` | No (defaults to mock) | `mock` / `real` | Sample or live data. Set it at build time too, because the browser code follows it. |
+| `DATABASE_URL` | On Vercel | `postgres://...` | Stores scores and portfolios. Without it, local files in `data/` are used. |
 | `POLYGON_API_KEY` | Yes in `real` mode | `pk_xxx` | Polygon quote/history API authentication. |
-| `SEC_USER_AGENT` | Yes in `real` mode | `Jane Doe jane@domain.com` | Required SEC EDGAR user-agent identity. |
+| `SEC_USER_AGENT` | Yes in `real` mode | `Jane Doe jane@domain.com` | Contact SEC asks automated clients to send with each request. Use a project-only address and keep it out of git. |
 | `CRON_SECRET` | Yes for cron + protected refresh | long random string | Bearer secret for `/api/cron/refresh` and optional admin preload gating. |
 | `PRELOAD_REQUIRE_ADMIN` | Optional | `1` | If set to `1`, `POST /api/preload` requires bearer auth. |
-| `SCORE_VERSION` | Optional | `v1` / `v2` | Selects score algorithm version (`v1` default, `v2` sector-relative). |
+| `SCORE_VERSION` | Optional | `v1` / `v2` | Score formula: `v2` sector-relative (default) or `v1`. |
 | `ALPHAVANTAGE_API_KEY` | Optional (legacy provider paths) | `demo_or_real_key` | Used only by Alpha Vantage service/provider modules. |
 
 > Note: Keep `.env.local` out of source control. `.env.local.example` is the canonical template.
@@ -226,7 +175,8 @@ npm run dev       # start Next.js in development mode
 npm run build     # production build
 npm run start     # run production server
 npm run lint      # lint project
-npm run seed:sec  # regenerate data/sec_cik_map.json
+npm run typecheck # check types
+npm test          # run tests (set TEST_DATABASE_URL to include Postgres)
 ```
 
 ### Real mode quick start
@@ -234,9 +184,8 @@ npm run seed:sec  # regenerate data/sec_cik_map.json
 ```bash
 # .env.local
 DATA_MODE=real
-NEXT_PUBLIC_DATA_MODE=real
 POLYGON_API_KEY=your_polygon_key
-SEC_USER_AGENT=Your Name your@email.com
+SEC_USER_AGENT=Stock Scout project-contact@example.com
 CRON_SECRET=your_long_random_secret
 PRELOAD_REQUIRE_ADMIN=1
 ```
@@ -253,8 +202,10 @@ PRELOAD_REQUIRE_ADMIN=1
   "status": "ready",
   "lastUpdated": "2026-02-18T06:00:01.234Z",
   "universeSize": 50,
+  "scoredCount": 45,
   "scoreVersion": "v2",
   "dataMode": "real",
+  "storage": "postgres",
   "cacheState": {
     "status": "ready",
     "error": null,
@@ -267,15 +218,16 @@ PRELOAD_REQUIRE_ADMIN=1
 Refresh lifecycle emits JSON logs with timestamps and event keys, e.g.:
 - `preload.started`
 - `preload.join_in_flight`
-- `preload.skip_already_ready`
 - `preload.succeeded`
 - `preload.failed`
+- `fundamentals.partial_failure`
+- `snapshot.read_failed` / `snapshot.write_failed`
 
 Use these logs to detect slow refreshes, startup failures, and repeated reload churn.
 
 ### Operational checks
 - Verify `lastUpdated` moves after manual/cron refresh.
-- Alert when `status=error` persists.
+- Alert when `cacheState.error` persists. `status` stays `ready` while older data is being served.
 - Track refresh duration (`durationMs`) from preload logs.
 
 ---
@@ -285,13 +237,14 @@ Use these logs to detect slow refreshes, startup failures, and repeated reload c
 - **Universe list**: `src/universe/top50MarketCap.ts`
 - **Market prices/history**: Polygon.io APIs
 - **Fundamentals**: SEC EDGAR Company Facts
-- **Ticker→CIK mapping**: `data/sec_cik_map.json` (generated via `npm run seed:sec`)
+- **Ticker→CIK mapping**: SEC's published ticker list, fetched at refresh
+npm test          # run tests (set TEST_DATABASE_URL to include Postgres)
 
 ---
 
 ## Portfolio Storage
 
-Portfolio simulation data is stored locally in `data/portfolio.json` (gitignored). This keeps user-entered holdings private and easy to inspect/edit during local use.
+Each browser gets a random ID in a cookie, and its portfolio is stored under that ID in Postgres or, locally, in `data/portfolio.json` (gitignored). There are no accounts and no personal information. Clearing cookies loses access to the portfolio.
 
 ---
 
@@ -299,7 +252,8 @@ Portfolio simulation data is stored locally in `data/portfolio.json` (gitignored
 
 - Polygon free-tier limits are strict; grouped endpoints reduce fan-out.
 - SEC EDGAR requires a valid descriptive user-agent.
-- In `real` mode, full preload can take ~1–2 minutes depending on network and SEC response times.
+- SEC allows 10 requests per second; the app stays at 8.
+- Refresh time in `real` mode has not been measured against the live services yet.
 - Cache-first serving keeps UI responsive even when upstream providers are slow.
 
 ---

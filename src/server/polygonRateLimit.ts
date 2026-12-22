@@ -6,15 +6,15 @@
 
 const MIN_REQUEST_INTERVAL_MS = 12 * 1000; // 12 s ≈ 5 req / min with margin
 
-let lastRequestAt = 0;
+let nextSlot = 0;
 
 export async function polygonRateLimitedFetch(url: string): Promise<Response> {
-  const elapsed = Date.now() - lastRequestAt;
-  if (elapsed < MIN_REQUEST_INTERVAL_MS) {
-    await new Promise<void>((resolve) =>
-      setTimeout(resolve, MIN_REQUEST_INTERVAL_MS - elapsed)
-    );
+  // Reserve a slot before waiting, so simultaneous callers queue up.
+  const now = Date.now();
+  const slot = Math.max(now, nextSlot);
+  nextSlot = slot + MIN_REQUEST_INTERVAL_MS;
+  if (slot > now) {
+    await new Promise<void>((resolve) => setTimeout(resolve, slot - now));
   }
-  lastRequestAt = Date.now();
-  return fetch(url, { cache: 'no-store' });
+  return fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(20_000) });
 }

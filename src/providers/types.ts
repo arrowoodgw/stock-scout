@@ -17,6 +17,7 @@ export type HistoricalPoint = {
 
 export type StockFundamentals = {
   ticker: string;
+  companyName?: string | null;
   marketCap: number | null;
   peTtm: number | null;
   ps: number | null;

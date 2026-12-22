@@ -15,6 +15,10 @@
 import { getCacheSnapshot } from '@/lib/dataCache';
 import RankingsClient from '@/components/RankingsClient';
 
+// Render per request. Otherwise the page is frozen with whatever data existed at build time.
+export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
+
 export default async function RankingsPage() {
   // M5.1: await the cache so all EnrichedTicker data is in the HTML on first paint.
   // If the preload is already in flight (triggered by instrumentation.ts at startup),

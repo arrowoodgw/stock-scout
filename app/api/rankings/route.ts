@@ -1,27 +1,12 @@
-/**
- * app/api/rankings/route.ts
- *
- * GET /api/rankings
- *
- * Returns the fully enriched and pre-scored Top-50 dataset from the in-memory cache.
- * If the cache is cold (app just started), kicks off a preload in the background
- * and returns status: 'loading' immediately so the UI can show a loading state.
- *
- * No data fetching or score calculation happens in this route — it only reads the cache.
- */
+/** GET /api/rankings: the scored universe. Reads the cache; never calculates. */
 
 import { NextResponse } from 'next/server';
-import { getCacheSnapshot, triggerPreload } from '@/lib/dataCache';
+import { getCacheSnapshot } from '@/lib/dataCache';
+
+// Without this, Next.js would run the route once at build time and serve that forever.
+export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 
 export async function GET() {
-  // M5.1: getCacheSnapshot() is now async — it awaits the preload if needed.
-  const snapshot = await getCacheSnapshot();
-
-  // Auto-start preload if cache hasn't been populated yet (redundant after M5.1
-  // since getCacheSnapshot() already triggers and awaits, but kept for safety).
-  if (snapshot.status === 'cold') {
-    void triggerPreload(false);
-  }
-
-  return NextResponse.json(snapshot);
+  return NextResponse.json(await getCacheSnapshot());
 }

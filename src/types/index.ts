@@ -29,26 +29,26 @@ export type ScoreWeights = {
 export type ValueScoreBreakdown = {
   /**
    * P/E component. Upper bound = ScoreWeights.pe (25 in v1, 20 in v2).
-   * Lower P/E → higher score. 0 if P/E ≤ 0 or unavailable.
+   * Lower P/E → higher score. 0 if P/E ≤ 0, null if unknown.
    * In v2, the raw P/E is first sector-adjusted before scoring.
    */
-  peScore: number;
+  peScore: number | null;
   /**
    * P/S component. Upper bound = ScoreWeights.ps (25 in v1, 20 in v2).
-   * Lower P/S → higher score. 0 if unavailable.
+   * Lower P/S → higher score. Null if unknown.
    */
-  psScore: number;
+  psScore: number | null;
   /**
    * Revenue YoY growth component. Upper bound = ScoreWeights.growth (25 in v1, 30 in v2).
    * Higher growth → higher score.
    */
-  revenueGrowthScore: number;
+  revenueGrowthScore: number | null;
   /**
    * Operating margin component. Upper bound = ScoreWeights.margin (25 in v1, 30 in v2).
    * Higher margin → higher score.
    * In v2, the raw margin is first sector-adjusted before scoring.
    */
-  operatingMarginScore: number;
+  operatingMarginScore: number | null;
 };
 
 // ---------------------------------------------------------------------------
@@ -59,12 +59,14 @@ export type EnrichedTicker = {
   // --- Identity ---
   /** Uppercase ticker symbol, e.g. "AAPL" */
   ticker: string;
-  /** Company name from SEC mapping, e.g. "Apple Inc." */
+  /** Company name from SEC filings, e.g. "Apple Inc." */
   companyName: string | null;
 
   // --- Market data ---
   /** Latest price in USD from Polygon (previous close). Null if unavailable. */
   latestPrice: number | null;
+  /** ISO timestamp of the latest price. Null if unavailable. */
+  priceAsOf: string | null;
   /** Market capitalisation in USD. Null if unavailable. */
   marketCap: number | null;
 
@@ -83,11 +85,11 @@ export type EnrichedTicker = {
   operatingMargin: number | null;
 
   // --- Pre-calculated scores (calculated at preload time, never at render) ---
-  /** Composite value score 0–100. */
-  valueScore: number;
+  /** Composite value score 0–100. Null when there is too little data to score. */
+  valueScore: number | null;
   /** Breakdown of the four sub-scores (upper bound per component = scoreWeights.X). */
   scoreBreakdown: ValueScoreBreakdown;
-  /** M5.4 – Scoring formula version used. "v1" = equal weights, no sector adjustment (default). */
+  /** M5.4 – Scoring formula version used. "v2" = sector-adjusted (default), "v1" = equal weights. */
   scoreVersion: 'v1' | 'v2';
   /**
    * M5.4 – Max point contribution for each component.
@@ -119,7 +121,7 @@ export type DataCachePayload = {
   tickers: EnrichedTicker[];
   /** ISO timestamp when the cache was last fully populated. Null if never. */
   lastUpdated: string | null;
-  /** Error message if status === 'error'. */
+  /** Why the most recent refresh failed. May be set while older data is still served. */
   error?: string;
 };
 

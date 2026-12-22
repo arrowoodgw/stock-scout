@@ -79,6 +79,11 @@ function sliceRange(points: HistoricalPoint[], range: PriceRange): HistoricalPoi
   return points;
 }
 
+/** The sample price used everywhere, so rankings, charts and portfolio agree. */
+export function mockLatestPrice(ticker: string): number {
+  return buildYearHistory(ticker)[tradingDays - 1].price;
+}
+
 export class MockStockDataProvider implements StockDataProvider {
   async getLatestQuote(ticker: string): Promise<StockQuote> {
     await delay(450);

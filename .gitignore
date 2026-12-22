@@ -9,4 +9,4 @@ pnpm-debug.log*
 .env*
 !.env.local.example
 tsconfig.tsbuildinfo
-data/portfolio.json
+data/

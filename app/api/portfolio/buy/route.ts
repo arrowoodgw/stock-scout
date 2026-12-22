@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { readPortfolio, writePortfolio } from '@/lib/portfolio';
+import { getPortfolioOwner } from '@/server/owner';
+import { getStore } from '@/server/store';
 
 const MAX_TICKER_LEN = 10;
 const MAX_NAME_LEN = 200;
@@ -38,9 +39,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'purchasePrice must be a positive number.' }, { status: 400 });
     }
 
-    const portfolio = await readPortfolio();
-
-    portfolio.holdings.push({
+    await getStore().addHolding(getPortfolioOwner(), {
       ticker,
       companyName: companyName || ticker,
       shares,
@@ -48,10 +47,9 @@ export async function POST(request: NextRequest) {
       purchaseDate: new Date().toISOString().split('T')[0]
     });
 
-    await writePortfolio(portfolio);
-
     return NextResponse.json({ ok: true });
-  } catch {
+  } catch (error) {
+    console.error('Could not save holding:', error);
     return NextResponse.json({ error: 'Could not save holding.' }, { status: 500 });
   }
 }

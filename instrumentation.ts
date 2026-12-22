@@ -10,8 +10,8 @@
 export async function register() {
   // Only run on the server (not in the Edge runtime or browser bundles)
   if (process.env.NEXT_RUNTIME === 'nodejs') {
-    const { triggerPreload } = await import('@/lib/dataCache');
+    const { getCacheSnapshot } = await import('@/lib/dataCache');
     // Non-blocking: let the server finish starting while data loads in background
-    void triggerPreload(false);
+    void getCacheSnapshot();
   }
 }

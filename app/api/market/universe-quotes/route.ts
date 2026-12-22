@@ -1,12 +1,12 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 import { getUniverseQuotes } from '@/server/universeQuotesService';
 import { top50MarketCap } from '@/universe/top50MarketCap';
 
-export async function GET(request: NextRequest) {
+export const dynamic = 'force-dynamic';
+
+export async function GET() {
   try {
-    const quotes = await getUniverseQuotes({
-      forceRefresh: request.nextUrl.searchParams.get('refresh') === '1'
-    });
+    const quotes = await getUniverseQuotes();
 
     return NextResponse.json({
       tickers: top50MarketCap.tickers,
